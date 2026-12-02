@@ -1,23 +1,31 @@
 {
- "schema": "cmp-card-profiles/v3",
- "revision": "example-4card-ga100-hist-fit+live-targets",
- "comment": "EXAMPLE ONLY. Fitted on one 4x CMP 170HX (GA100, 80 GiB, 300 W) TP4 server: 3 healthy cards + 1 sensorless card. Coefficients are per physical card (SM count, slot airflow, leakage) and MUST be re-fitted for your hardware with fit_historical_profiles.py and calibrate_card_profiles.py before use. recommended_target_w values are the live-tuned 50 ms targets used in production (sensorless card: 272.0 W derived from its 128-SM twin).",
- "generated_by": "fit_initial_profiles.py",
- "model": "P_static=p8_idle_w+leak_w_per_c*T+p0_idle_delta_w*[f>p0_mhz_threshold]; dyn_b=max(0,P_b-P_static_b)*peer_scale[b]*(f_self/f_b)^dvfs_gamma (f ratio clamped 0.2..2.5; 0 if self idle u==0,f<=300 while u_b>20); est=P_static+sum(w_b*dyn_b)/sum(w_b); solo=P_static+solo_dyn_w_at_ref*(f/solo_ref_mhz)^solo_gamma",
+ "schema": "cmp-card-profiles/v3.1",
+ "revision": "example-4card-ga100-v3.1-bypass-calibrated",
+ "comment": "EXAMPLE ONLY. One 4x CMP 170HX (GA100, 80 GiB, 300 W) TP4 server: 3 healthy cards + 1 sensorless card. Static/peer terms fitted on historical 1 s logs, refined by live 50 ms runs; the three healthy cards were then each booted on the Candidate-K bypass and calibrated against their own INA3221 read over /dev/i2c (bypass statics, heavy_boost, solo_dyn_w_at_ref). The sensorless card (0000:E1:00.0) uses its 128-SM twin (0000:81:00.0) for its target and Candidate-K static offsets. Coefficients are per physical card: re-fit for your hardware.",
+ "generated_by": "fit_historical_profiles.py + calibrate_card_profiles.py (v3.1)",
+ "model": "P_static=p8_idle_w+leak_w_per_c*T+p0_idle_delta_w*[f>p0_mhz_threshold]; dyn_b=max(0,P_b-P_static_b)*peer_scale[b]*(f_self/f_b)^dvfs_gamma (f ratio clamped 0.2..2.5; 0 if self idle u==0,f<=300 while u_b>20); est=P_static+sum(w_b*dyn_b)/sum(w_b); solo=P_static+solo_dyn_w_at_ref*(f/solo_ref_mhz)^solo_gamma; v3.1: dyn_b *= heavy_boost[b]**w_b (leader at its cap, clock < ~1300 MHz); self statics from \"bypass\" while the follower is bypassed",
+ "ina3221": {
+  "shunt_ohm": 0.005,
+  "gain": 1.0221,
+  "offset_w": -0.623,
+  "addr": "0x40",
+  "port": 2,
+  "fit": "4 cards, 36..310 W, 570 steady samples vs NVML power.draw.instant; W = gain*sum(Vbus*Vshunt/shunt_ohm)+offset_w; leave-one-card-out MAE 1.6-2.8 W (naive 5 mOhm + 1.55 W: +1.2 W idle, -3..-6 W at 300 W)"
+ },
  "cards": {
   "0000:81:00.0": {
    "name": "81",
    "bdf": "0000:81:00.0",
    "slot": 3,
    "sm_count": 128,
-   "p8_idle_w": 30.85,
+   "p8_idle_w": 30.906,
    "leak_w_per_c": 0.233,
-   "p0_idle_delta_w": 8.305,
+   "p0_idle_delta_w": 7.921,
    "p0_mhz_threshold": 420,
    "dvfs_gamma": 1.7,
    "peer_scale": {
-    "0000:A1:00.0": 0.9761,
-    "0000:C1:00.0": 1.0055,
+    "0000:A1:00.0": 1.0102,
+    "0000:C1:00.0": 1.0532,
     "0000:E1:00.0": 0.9865
    },
    "peer_weight": {
@@ -26,7 +34,7 @@
     "0000:E1:00.0": 0.371
    },
    "solo_ref_mhz": 1095,
-   "solo_dyn_w_at_ref": 273.8,
+   "solo_dyn_w_at_ref": 263.6,
    "solo_gamma": 2.0,
    "rel_temp": {
     "hard_delta_c": 2.0,
@@ -107,25 +115,119 @@
      }
     }
    },
-   "recommended_target_w": 270.5,
+   "recommended_target_w": 283.7,
+   "heavy_gate": {
+    "f_hi": 1300.0,
+    "f_lo": 1180.0,
+    "p_lo_below": 50.0,
+    "p_hi_below": 15.0
+   },
+   "heavy_boost": {
+    "0000:A1:00.0": 1.1143,
+    "0000:C1:00.0": 1.0859,
+    "0000:E1:00.0": 1.0206
+   },
+   "bypass": {
+    "p8_idle_w": 30.977,
+    "p0_idle_delta_w": 8.371
+   },
    "calibration": {
-    "source": "historical+live",
+    "source": "historical+live+i2c-bypass",
     "static_fit": {
      "n_idle": 936,
      "n_used": 884,
      "idle_mae": 0.31
     },
+    "safety_margin_w": 16.29,
     "solo_fit": {
-     "burn300_n": 120,
-     "burn300_max": 268.4,
-     "burn300_p50": 252.9,
-     "other_sets_n": 1821,
-     "other_sets_max": 183.2,
-     "other_sets_exceed": 0
+     "prior": 273.8,
+     "new": 263.6,
+     "rule": "median((actual-P_static_bypass)/(f/solo_ref_mhz)^solo_gamma)",
+     "source": "INA3221 solo clamp on a bypass boot"
     },
-    "cv_loaded_p1_worst_w": -44.33,
-    "safety_margin_w": 29.5,
-    "live_runs": []
+    "bypass_run": {
+     "leaders": [
+      "0000:A1:00.0",
+      "0000:C1:00.0"
+     ],
+     "tags": {
+      "steady": 1475,
+      "transition": 81,
+      "solo": 5,
+      "gap": 0
+     },
+     "safety_margin_w": 16.29,
+     "after": {
+      "loaded_steady": {
+       "n": 603,
+       "mae": 7.58,
+       "bias": -0.43,
+       "p1": -34.52,
+       "p99": 18.68,
+       "min": -91.88,
+       "max": 23.54
+      },
+      "heavy_steady": {
+       "n": 230,
+       "mae": 3.86,
+       "bias": 3.5,
+       "p1": -4.59,
+       "p99": 11.7,
+       "min": -8.27,
+       "max": 12.25
+      },
+      "lt260_steady": {
+       "n": 261,
+       "mae": 8.72,
+       "bias": 0.92,
+       "p1": -43.06,
+       "p99": 21.28,
+       "min": -59.87,
+       "max": 23.54
+      }
+     },
+     "notes": {
+      "bypass.p8_idle_w": {
+       "prior": 30.906,
+       "live": 31.047,
+       "new": 30.977,
+       "n": 738
+      },
+      "bypass.p0_idle_delta_w": {
+       "prior": 7.921,
+       "live": 8.821,
+       "new": 8.371,
+       "n": 131
+      },
+      "bypass.p8_idle_w_vs_healthy": 0.071,
+      "bypass.p0_idle_delta_w_vs_healthy": 0.45,
+      "peer_scale[A1]": {
+       "prior": 1.0153,
+       "live": 1.0052,
+       "new": 1.0102,
+       "n": 318
+      },
+      "peer_scale[C1]": {
+       "prior": 1.0478,
+       "live": 1.0585,
+       "new": 1.0532,
+       "n": 374
+      },
+      "heavy_boost[A1]": {
+       "prior": 1.153,
+       "live": 1.0976,
+       "new": 1.1143,
+       "n": 230
+      },
+      "heavy_boost[C1]": {
+       "prior": 1.1308,
+       "live": 1.0666,
+       "new": 1.0859,
+       "n": 228
+      }
+     }
+    },
+    "heavy_boost_source": "steady 300 W-cap dense GEMM (live 50 ms run + 1 s burn-in log), refined on bypass boots"
    }
   },
   "0000:A1:00.0": {
@@ -133,14 +235,14 @@
    "bdf": "0000:A1:00.0",
    "slot": 4,
    "sm_count": 110,
-   "p8_idle_w": 27.001,
+   "p8_idle_w": 27.195,
    "leak_w_per_c": 0.413,
-   "p0_idle_delta_w": 8.513,
+   "p0_idle_delta_w": 8.149,
    "p0_mhz_threshold": 420,
    "dvfs_gamma": 1.7,
    "peer_scale": {
-    "0000:81:00.0": 1.016,
-    "0000:C1:00.0": 1.0133,
+    "0000:81:00.0": 1.0126,
+    "0000:C1:00.0": 1.0285,
     "0000:E1:00.0": 0.9947
    },
    "peer_weight": {
@@ -149,7 +251,7 @@
     "0000:E1:00.0": 0.3461
    },
    "solo_ref_mhz": 1095,
-   "solo_dyn_w_at_ref": 248.7,
+   "solo_dyn_w_at_ref": 227.2,
    "solo_gamma": 2.0,
    "rel_temp": {
     "hard_delta_c": 2.0,
@@ -230,25 +332,119 @@
      }
     }
    },
-   "recommended_target_w": 280.8,
+   "recommended_target_w": 279.3,
+   "heavy_gate": {
+    "f_hi": 1300.0,
+    "f_lo": 1180.0,
+    "p_lo_below": 50.0,
+    "p_hi_below": 15.0
+   },
+   "heavy_boost": {
+    "0000:81:00.0": 0.8738,
+    "0000:C1:00.0": 0.9761,
+    "0000:E1:00.0": 0.9086
+   },
+   "bypass": {
+    "p8_idle_w": 27.321,
+    "p0_idle_delta_w": 7.417
+   },
    "calibration": {
-    "source": "historical+live",
+    "source": "historical+live+i2c-bypass",
     "static_fit": {
      "n_idle": 1658,
      "n_used": 1569,
      "idle_mae": 0.48
     },
+    "safety_margin_w": 20.72,
     "solo_fit": {
-     "burn300_n": 120,
-     "burn300_max": 243.9,
-     "burn300_p50": 224.2,
-     "other_sets_n": 8001,
-     "other_sets_max": 160.8,
-     "other_sets_exceed": 0
+     "prior": 248.7,
+     "new": 227.2,
+     "rule": "median((actual-P_static_bypass)/(f/solo_ref_mhz)^solo_gamma)",
+     "source": "INA3221 solo clamp on a bypass boot"
     },
-    "cv_loaded_p1_worst_w": -32.5,
-    "safety_margin_w": 19.2,
-    "live_runs": []
+    "bypass_run": {
+     "leaders": [
+      "0000:81:00.0",
+      "0000:C1:00.0"
+     ],
+     "tags": {
+      "steady": 1451,
+      "transition": 96,
+      "solo": 4,
+      "gap": 0
+     },
+     "safety_margin_w": 20.72,
+     "after": {
+      "loaded_steady": {
+       "n": 601,
+       "mae": 7.17,
+       "bias": -2.13,
+       "p1": -43.95,
+       "p99": 25.51,
+       "min": -72.48,
+       "max": 94.63
+      },
+      "heavy_steady": {
+       "n": 228,
+       "mae": 1.76,
+       "bias": 1.2,
+       "p1": -4.56,
+       "p99": 8.68,
+       "min": -10.42,
+       "max": 11.39
+      },
+      "lt260_steady": {
+       "n": 228,
+       "mae": 6.99,
+       "bias": -3.1,
+       "p1": -43.95,
+       "p99": 61.35,
+       "min": -59.65,
+       "max": 94.63
+      }
+     },
+     "notes": {
+      "bypass.p8_idle_w": {
+       "prior": 27.195,
+       "live": 27.446,
+       "new": 27.321,
+       "n": 68
+      },
+      "bypass.p0_idle_delta_w": {
+       "prior": 8.149,
+       "live": 6.685,
+       "new": 7.417,
+       "n": 762
+      },
+      "bypass.p8_idle_w_vs_healthy": 0.126,
+      "bypass.p0_idle_delta_w_vs_healthy": -0.732,
+      "peer_scale[81]": {
+       "prior": 0.9746,
+       "live": 1.0505,
+       "new": 1.0126,
+       "n": 281
+      },
+      "peer_scale[C1]": {
+       "prior": 1.0215,
+       "live": 1.0354,
+       "new": 1.0285,
+       "n": 383
+      },
+      "heavy_boost[81]": {
+       "prior": 0.8742,
+       "live": 0.8736,
+       "new": 0.8738,
+       "n": 228
+      },
+      "heavy_boost[C1]": {
+       "prior": 0.9968,
+       "live": 0.9673,
+       "new": 0.9761,
+       "n": 228
+      }
+     }
+    },
+    "heavy_boost_source": "steady 300 W-cap dense GEMM (live 50 ms run + 1 s burn-in log), refined on bypass boots"
    }
   },
   "0000:C1:00.0": {
@@ -256,14 +452,14 @@
    "bdf": "0000:C1:00.0",
    "slot": 2,
    "sm_count": 108,
-   "p8_idle_w": 28.082,
+   "p8_idle_w": 28.167,
    "leak_w_per_c": 0.3058,
-   "p0_idle_delta_w": 8.155,
+   "p0_idle_delta_w": 7.962,
    "p0_mhz_threshold": 420,
    "dvfs_gamma": 1.7,
    "peer_scale": {
-    "0000:81:00.0": 0.9861,
-    "0000:A1:00.0": 0.979,
+    "0000:81:00.0": 0.9623,
+    "0000:A1:00.0": 0.9646,
     "0000:E1:00.0": 0.9778
    },
    "peer_weight": {
@@ -272,7 +468,7 @@
     "0000:E1:00.0": 0.358
    },
    "solo_ref_mhz": 1095,
-   "solo_dyn_w_at_ref": 238.7,
+   "solo_dyn_w_at_ref": 208.3,
    "solo_gamma": 2.0,
    "rel_temp": {
     "hard_delta_c": 2.0,
@@ -353,25 +549,119 @@
      }
     }
    },
-   "recommended_target_w": 285.0,
+   "recommended_target_w": 283.2,
+   "heavy_gate": {
+    "f_hi": 1300.0,
+    "f_lo": 1180.0,
+    "p_lo_below": 50.0,
+    "p_hi_below": 15.0
+   },
+   "heavy_boost": {
+    "0000:81:00.0": 0.9027,
+    "0000:A1:00.0": 1.0077,
+    "0000:E1:00.0": 0.9164
+   },
+   "bypass": {
+    "p8_idle_w": 28.544,
+    "p0_idle_delta_w": 7.336
+   },
    "calibration": {
-    "source": "historical+live",
+    "source": "historical+live+i2c-bypass",
     "static_fit": {
      "n_idle": 1658,
      "n_used": 1582,
      "idle_mae": 0.46
     },
+    "safety_margin_w": 16.79,
     "solo_fit": {
-     "burn300_n": 120,
-     "burn300_max": 234.0,
-     "burn300_p50": 220.7,
-     "other_sets_n": 8005,
-     "other_sets_max": 152.8,
-     "other_sets_exceed": 0
+     "prior": 238.7,
+     "new": 208.3,
+     "rule": "median((actual-P_static_bypass)/(f/solo_ref_mhz)^solo_gamma)",
+     "source": "INA3221 solo clamp on a bypass boot"
     },
-    "cv_loaded_p1_worst_w": -35.84,
-    "safety_margin_w": 15.0,
-    "live_runs": []
+    "bypass_run": {
+     "leaders": [
+      "0000:81:00.0",
+      "0000:A1:00.0"
+     ],
+     "tags": {
+      "steady": 1457,
+      "transition": 112,
+      "solo": 5,
+      "gap": 0
+     },
+     "safety_margin_w": 16.79,
+     "after": {
+      "loaded_steady": {
+       "n": 584,
+       "mae": 5.84,
+       "bias": -1.99,
+       "p1": -36.29,
+       "p99": 22.02,
+       "min": -64.45,
+       "max": 28.97
+      },
+      "heavy_steady": {
+       "n": 220,
+       "mae": 1.99,
+       "bias": -1.59,
+       "p1": -23.05,
+       "p99": 1.79,
+       "min": -38.04,
+       "max": 2.15
+      },
+      "lt260_steady": {
+       "n": 260,
+       "mae": 8.1,
+       "bias": -3.26,
+       "p1": -40.65,
+       "p99": 25.99,
+       "min": -64.45,
+       "max": 28.97
+      }
+     },
+     "notes": {
+      "bypass.p8_idle_w": {
+       "prior": 28.167,
+       "live": 28.92,
+       "new": 28.544,
+       "n": 558
+      },
+      "bypass.p0_idle_delta_w": {
+       "prior": 7.962,
+       "live": 6.71,
+       "new": 7.336,
+       "n": 292
+      },
+      "bypass.p8_idle_w_vs_healthy": 0.377,
+      "bypass.p0_idle_delta_w_vs_healthy": -0.626,
+      "peer_scale[81]": {
+       "prior": 0.9439,
+       "live": 0.9807,
+       "new": 0.9623,
+       "n": 274
+      },
+      "peer_scale[A1]": {
+       "prior": 0.9719,
+       "live": 0.9572,
+       "new": 0.9646,
+       "n": 344
+      },
+      "heavy_boost[81]": {
+       "prior": 0.8914,
+       "live": 0.9076,
+       "new": 0.9027,
+       "n": 220
+      },
+      "heavy_boost[A1]": {
+       "prior": 1.0105,
+       "live": 1.0065,
+       "new": 1.0077,
+       "n": 218
+      }
+     }
+    },
+    "heavy_boost_source": "steady 300 W-cap dense GEMM (live 50 ms run + 1 s burn-in log), refined on bypass boots"
    }
   },
   "0000:E1:00.0": {
@@ -395,7 +685,7 @@
     "0000:C1:00.0": 0.3486
    },
    "solo_ref_mhz": 1095,
-   "solo_dyn_w_at_ref": 267.6,
+   "solo_dyn_w_at_ref": 257.6,
    "solo_gamma": 2.0,
    "rel_temp": {
     "hard_delta_c": 2.0,
@@ -476,7 +766,22 @@
      }
     }
    },
-   "recommended_target_w": 272.0,
+   "recommended_target_w": 280.7,
+   "heavy_gate": {
+    "f_hi": 1300.0,
+    "f_lo": 1180.0,
+    "p_lo_below": 50.0,
+    "p_hi_below": 15.0
+   },
+   "heavy_boost": {
+    "0000:81:00.0": 0.985,
+    "0000:A1:00.0": 1.111,
+    "0000:C1:00.0": 1.1006
+   },
+   "bypass": {
+    "p8_idle_w": 29.031,
+    "p0_idle_delta_w": 8.954
+   },
    "calibration": {
     "source": "historical",
     "static_fit": {
@@ -484,27 +789,28 @@
      "n_used": 1580,
      "idle_mae": 0.4
     },
+    "safety_margin_w": 19.29,
     "solo_fit": {
-     "burn300_n": 120,
-     "burn300_max": 262.3,
-     "burn300_p50": 250.1,
-     "other_sets_n": 8003,
-     "other_sets_max": 154.5,
-     "other_sets_exceed": 0
+     "prior": 267.6,
+     "new": 257.6,
+     "source": "twin: 128-SM card live value x historical ratio"
     },
-    "cv_loaded_p1_worst_w": -36.83,
-    "safety_margin_w": 32.5,
-    "live_runs": [],
     "twin_runs": [
      {
       "src": "0000:81:00.0",
-      "src_live_margin_w": 29.5,
-      "safety_margin_w": 32.5,
-      "prior_target_w": 265.0,
-      "target_w": 272.0,
+      "src_live_margin_w": 16.29,
+      "safety_margin_w": 19.29,
+      "prior_target_w": 272.0,
+      "target_w": 280.7,
+      "bypass_static_delta": {
+       "p8_idle_w": 0.071,
+       "p0_idle_delta_w": 0.45
+      },
+      "src_bypassed": true,
       "rule": "max(src_margin+3.0, 18.0) clamped to [272.0, 283.0]"
      }
-    ]
+    ],
+    "heavy_boost_source": "steady 300 W-cap dense GEMM (live 50 ms run + 1 s burn-in log), refined on bypass boots"
    }
   }
  }

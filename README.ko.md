@@ -7,7 +7,7 @@
 > 그리고 실제 운영에서 검증한 우회책을 정리한 저장소다. 원인은 죽었거나 열화된 **`INA3221`** 전력 모니터
 > 버스(**PMU I2C port 2 = `I2CC`, 주소 `0x40`**)다. 우회책은 이런 카드를 최고 속도 그대로 계속 쓰게 해 준다:
 > **VBIOS “Candidate K” RAM 오버라이드**(**`SW Power Cap 210 MHz`** 잠금 해제) + 호스트 쪽
-> **v3 보정형 다중 센서 sensorless power governor**(센서 없는 카드의 전력을 대신 추정해 클럭을 제어하는 프로그램).
+> **v3.1 보정형 다중 센서 sensorless power governor**(센서 없는 카드의 전력을 대신 추정해 클럭을 제어하는 프로그램).
 
 | 운영 결과 (CMP 170HX 4장, TP4 LLM 서빙, 그중 1장 센서리스) | |
 |---|---|
@@ -16,6 +16,7 @@
 | 센서리스 카드가 상한 **1,470 MHz** 를 연 상태로 돈 비율 | 전체 틱의 **98.5 %** |
 | 센서리스 카드 최고 온도 | **코어 61 °C / HBM 66 °C** |
 | 추정기 정확도 (교차 검증, 부하 구간 샘플) | 카드당 **MAE 8–10 W** |
+| v3.1을 실제 전력계와 비교 (진짜 바이패스로 부팅한 카드의 `INA3221` 을 `/dev/i2c` 로 직접 읽음) | **300 W 상한에서 MAE 2.6 W, 정상 부하 전체 6.2 W, R² 0.92; 정상 포화 구간 틱 중 300 W 초과 0 %** |
 
 여기 있는 모든 것은 클린룸(원본 코드를 보지 않고 새로 작성)으로 만든 **Apache-2.0** 코드이며, 순수 Python 3
 표준 라이브러리(+ NVML / BAR0 접근용 `ctypes`)만 쓴다.
@@ -39,7 +40,9 @@
 6. [저장소 구조와 테스트](#6-repository-layout-and-tests)
 
 더 깊은 자료: [docs/vbios-power-tables.md](docs/vbios-power-tables.md) (VBIOS `BIT 'P'` 테이블, 오버라이드 형식,
-시도한 모든 후보) · [docs/governor-v3.md](docs/governor-v3.md) (추정기, 제어 법칙, 보정, 로그).
+시도한 모든 후보) · [docs/governor-v3.md](docs/governor-v3.md) (추정기, 제어 법칙, 보정, 로그) ·
+[docs/reliability-scorecard.ko.md](docs/reliability-scorecard.ko.md) (실제 전력계로 잰 정확도와 300 W 초과 위험;
+[English](docs/reliability-scorecard.md)).
 
 ---
 
@@ -234,12 +237,38 @@ Candidate K는 클럭 잠금을 없애 주지만, 이제 카드는 **눈이 먼*
 | | v1 / v2 “follower” | **v3 보정형 다중 센서 거버너** |
 |---|---|---|
 | 추정 | `1.22 × max(peer power)` | 카드별 물리 모델: 정적 전력 (유휴 + 누설·T + P0 단차) + 각 leader의 동적 전력 × `peer_scale` × `(f_self / f_leader)^γ`, 모든 leader에 대해 가중 평균 |
-| 전력 제한 | 4장 모두 **200 W** 로 강제 | 정상 카드는 **300 W** 유지; 눈먼 카드는 보정된 `TARGET_W` (272 W)로 제한 |
+| 전력 제한 | 4장 모두 **200 W** 로 강제 | 정상 카드는 **300 W** 유지; 눈먼 카드는 보정된 `TARGET_W` (272 W; v3.1에서는 280.7 W)로 제한 |
 | 유휴 | 클럭 900 MHz 고정 | 추정치가 목표 아래면 언제나 **상한 1,470 MHz 개방** (부스트 지연 0 ms) |
 | leader 유휴, follower 작업 중 | 감지 못함 | 0.15초 뒤 **solo 모드**: 클럭별 최악 경우를 가정한 보수적 한계 |
 | 열 | 절대 온도만 | 동료 카드 대비 **슬롯 상대** 온도 (보정된 기준값, 예: `0.0 °C` 차이에서 경고) + 절대 온도 단계 |
 | 오차 | 65–75 W 과대 추정 | **MAE 8–10 W** (교차 검증) |
 | 서빙 비용 | **TP4 속도 15–20 % 저하** | 순정 300 W 대비 **0.0 %**, 6시간 이상 / 틱 452,994회, `Xid 0` |
+
+#### v3.1: 실제 전력계로 잰 결과
+
+정상 카드를 Candidate K로 부팅하면 고장 난 카드와 똑같이 보인다. NVML은 1.55 W를 보이고, PMU 브레이크도 꺼진다. 하지만 그 카드의 `I2CC` 버스는 멀쩡하다. 그래서 `/dev/i2c` 로 `INA3221` 을 직접 읽어 실제 보드 전력을 잴 수 있다. 정상 카드 3장(110·108·128 SM)을 한 장씩 이렇게 부팅해, 센서리스 추정치를 진짜 정답과 비교했다. 그 결과 다음 네 가지를 바꿨다.
+
+* **고부하 보정**(heavy-load boost).
+  - 문제: 모든 카드가 300 W 상한에 걸리면 클럭은 SM 수와 V-F 등급(칩마다 다른 전압-주파수 특성)에 따라 정해진다. `(f 비율)^γ` 항은 이 클럭 차이를 전력 차이로 잘못 읽어, 밀집 GEMM에서 128-SM 카드를 −33 W 낮게 추정했다.
+  - 해결: 쌍마다 `heavy_boost`(SM 수 비율에 가깝다)를 둔다. leader가 상한에 걸려 클럭이 약 1300 MHz 아래로 내려갔을 때만 적용된다.
+  - 결과: 300 W 정상 GEMM 오차가 −3 … +1 W가 됐다. 서빙 구간은 변하지 않았다.
+* **다이 온도 solo 트리거**(`SOLO_DT_C=3`).
+  - 문제: NVML 사용률은 solo 부하를 약 0.4초 늦게 보여 준다. 반면 다이 온도는 0.1초 만에 +5 °C 오른다.
+  - 결과: solo 감지가 +0.5초에서 +0.19초로 빨라졌다. 108-SM 카드의 순간 최대 전력이 361 W에서 290 W로 줄었다.
+* **`--i2c-ground-truth`.** 읽기 전용 `INA3221` 감사다 (`W = 1.0221 · Σ V_bus·V_shunt/5 mΩ − 0.62 W`, 오차 1.6–2.8 W로 검증). 로그용일 뿐 제어에는 절대 쓰지 않으며, 운영 환경에서는 꺼 둔다.
+* **바이패스 부팅 보정**(`calibrate_card_profiles.py --i2c-ground-truth --bypassed-card`).
+  - 측정하는 동안 `INA3221` 기반 가드가 빠진 PMU 브레이크를 대신한다.
+  - 전환 구간과 solo 구간은 맞춤에서 뺀다.
+  - 보정 전(blind) 모델도 카드별 보정 결과와 0.5–1.5 W밖에 차이 나지 않았다. 128-SM 쌍둥이에서 정한 126-SM 센서리스 카드 목표는 272 W에서 **280.7 W** 로 올라갔다.
+
+| 카드 (진짜 바이패스, `INA3221` 정답) | MAE 보정 전 → 후 | 상한에서 정상 고부하 (MAE / 편향) | 권장 목표 |
+|---|---|---|---|
+| 110 SM | 7.1 → 6.6 W | 1.8 / +1.2 W | 279.3 W |
+| 108 SM | 7.2 → 6.9 W | 2.0 / −1.6 W | 283.2 W |
+| 128 SM | 7.7 → 6.5 W | 3.9 / +3.5 W | 283.7 W |
+| 126 SM 센서리스 (128 SM의 쌍둥이) | — | — | **280.7 W** |
+
+구간별 전체 수치, 300 W를 넘을 확률, 운용 지침은 [docs/reliability-scorecard.ko.md](docs/reliability-scorecard.ko.md) 에 있다.
 
 ---
 
@@ -267,9 +296,9 @@ flowchart LR
 
 1. **추정**: 정상 leader *b* 각각으로부터 눈먼 카드의 전력을 추정한다:
    `P_static = p8_idle_w + leak_w_per_c·T + p0_idle_delta_w·[f > 420 MHz]`,
-   `dyn_b = max(0, P_b − P_static(b)) · peer_scale[b] · (f_self / f_b)^γ` (γ ≈ 1.7),
-   `est = P_static + Σ w_b·dyn_b / Σ w_b`. 모든 leader가 0.15초 동안 유휴인데 follower만 바쁘면
-   (**solo 모드**) `max(est, P_static + solo_dyn_w_at_ref · (f / 1095 MHz)²)` 를 쓴다.
+   `dyn_b = max(0, P_b − P_static(b)) · peer_scale[b] · heavy_boost[b]^w_b · (f_self / f_b)^γ` (γ ≈ 1.7).
+   `w_b` 는 leader *b* 가 전력 상한에 걸려 약 1300 MHz 아래로 내려갔을 때만 1이 된다 (v3.1 고부하 게이트).
+   `est = P_static + Σ w_b·dyn_b / Σ w_b`. 모든 leader가 유휴인데 follower만 바쁘면 (**solo 모드**: 사용률 기준으로는 0.15초 뒤, 다이 온도가 ≥ 3 °C 뛰면 즉시) `max(est, P_static + solo_dyn_w_at_ref · (f / 1095 MHz)²)` 를 쓴다.
 2. **제어**: EMA(지수 이동 평균, 최근 값에 더 큰 비중을 두는 평활화) 0.35초; `TARGET_W` 아래면
    → **상한 1,470 MHz 개방**; 위면 → 모델상 목표에 맞는 클럭을 계산해 즉시 내린다 (원시 추정치 > 목표 + 60 W,
    또는 solo 모드면 같은 틱에 바로 반응). 올릴 때는 틱당 ≤ 120 MHz씩 올리고, 1,470 MHz에서도 목표보다 25 W 아래에
@@ -278,10 +307,9 @@ flowchart LR
    HBM ≥ 82 °C 또는 상대 + 2 °C → 즉시 초당 90 MHz씩 감속; (3) **페일세이프**(이상 시 안전한 쪽으로 강제 전환)
    ≥ 85 °C / HBM ≥ 90 °C, leader 전력 제한이 305 W 넘게 올라감, 오래된 샘플, NVML 오류, leader 상실 → 클럭
    ≤ 600 MHz (다시 올리지 않음), 5초 뒤 `KILL_CMD`.
-4. **자기 감사**: follower 자신의 센서가 살아 있으면 (재부팅 전 시험이나 수리된 카드), `actual_w` 와
-   `err_w = est_ema − actual_w` 를 *로그로만* 남긴다 — 제어에는 절대 쓰지 않는다.
+4. **자기 감사**: follower 자신의 센서가 살아 있으면 (재부팅 전 시험이나 수리된 카드), `actual_w` 와 `err_w = est_ema − actual_w` 를 *로그로만* 남긴다. 제어에는 절대 쓰지 않는다. `--i2c-ground-truth` 를 켜면 (v3.1, 기본은 꺼짐), `I2CC` 버스가 살아 있는 바이패스 follower는 대신 자기 `INA3221` 값으로 감사한다.
 
-세부 사항, 파라미터, 로그 형식: [docs/governor-v3.md](docs/governor-v3.md).
+세부 사항, 파라미터, 로그 형식: [docs/governor-v3.md](docs/governor-v3.md). 측정된 정확도: [docs/reliability-scorecard.ko.md](docs/reliability-scorecard.ko.md).
 
 ---
 
@@ -317,7 +345,9 @@ flowchart LR
    (일부러 페일세이프가 걸리게 해 두었다).
 5. **프로필은 물리 카드마다 다르다.** 예제 프로필은 한 서버에서 나온 것이다. 여러분 카드로 다시 맞추고 보정하라
    (`fit_historical_profiles.py`, `calibrate_card_profiles.py`). 눈먼 카드의 목표값은 SM 수가 비슷한 정상
-   **쌍둥이** 카드에 여유분을 더해 정한다 (운영 예: 128-SM 쌍둥이, 여유 29.5 W → **272.0 W**).
+   **쌍둥이** 카드에 여유분을 더해 정한다.
+   - v3.1, 쌍둥이를 진짜 바이패스 상태에서 잼: 128-SM 쌍둥이 여유 16.3 W → **280.7 W**.
+   - v3: 29.5 W → 272.0 W.
 6. **근본 결함은 계속 진행된다.** 세척하지 않은 부식성 플럭스는 계속 이동하며 근처 배선을 공격할 수 있다 (예: 탭
    옆의 `PEX_RST_BUF*` — PCIe 리셋 고장이 나면 카드가 버스에서 아예 사라진다). 센서리스 운용은 **물리적 수리
    전까지의 임시 다리**로 여기고, 해당 부위를 주기적으로 점검하라.
@@ -328,6 +358,11 @@ flowchart LR
    컨트롤러는 카드가 유휴라고 착각한다. 팬은 **코어 / HBM 온도와 사용률**(또는 정상 카드들의 전력)로 제어하라.
 9. **보증 / 적법성.** 이 카드들은 개조된 하드웨어다. VBIOS RAM 오버라이드는 휘발성이지만 (드라이버를 로드할 때마다
    적용되고, 아무것도 플래시에 쓰지 않음) 모든 제조사 사양 밖에서 운용하는 것이다.
+10. **바이패스 부팅 보정(v3.1)은 정상 카드를 똑같이 눈먼 상태로 만든다.**
+    - 보정 스크립트의 `INA3221` 가드(`--guard-w`)나 거버너 중 하나가 돌고 있을 때만 부하를 걸어라. 둘을 동시에 돌리지는 마라.
+    - 거버너 시험에는 안전장치로 `I2C_FAILSAFE_W`(예: 330 W)를 걸어라.
+    - `--i2c-ground-truth` 는 `I2CC` 버스가 멀쩡한 카드에만 써라. 센서가 죽은 카드에는 **절대** 쓰지 마라. 운영 환경은 `I2C_GROUND_TRUTH=0` 을 유지한다.
+    - 끝나면 `--reset-clocks` 를 실행하고, 운영에 복귀하기 전에 운영용 `modprobe.d` 파일을 되돌려 놓아라.
 
 ---
 
@@ -446,13 +481,40 @@ journalctl -k -b | grep -cE "Xid|RmInitAdapter failed"                  # expect
 nvidia-smi --query-gpu=pci.bus_id,power.draw,clocks.sm,clocks_event_reasons.active --format=csv
 #   the sensorless card shows ~1.55 W; no SW Power Cap (0x4) under load
 systemctl status cmp-sensorless-governor; journalctl -u cmp-sensorless-governor -f
-#   {"ev": "tick", "target_w": 272.0, "est_w": ..., "ceiling": 1470, "mode": "open", "faults": 0, ...}
+#   {"ev": "tick", "target_w": 280.7, "est_w": ..., "ceiling": 1470, "mode": "open", "faults": 0, ...}
 ```
 
 되돌리기: `/etc/modprobe.d/99-cmp170hx-sensorless.conf` 삭제, `update-initramfs -u`, 재부팅 (수리 전까지 카드는
 다시 `Xid 62` 상태로 돌아간다). 오버라이드가 사라질 때까지는 거버너를 켜 둬라.
 
-### ⑤ 물리적 수리 후: 카드 재보정
+### ⑤ 선택 (v3.1): Candidate-K 바이패스 부팅으로 정답 보정
+
+추정기를 실제 전력계와 비교하는 절차다. 정상 카드 X를 한 번씩 Candidate K로 부팅하면, X도 고장 난 카드처럼 눈이 먼다. 하지만 X의 `I2CC` 버스는 멀쩡하므로 Linux가 `INA3221` 을 직접 읽을 수 있다. 센서리스 카드는 이 과정 내내 Candidate K로 두고 쉬게 한다.
+
+```bash
+# per healthy card X (one reboot each): X and the sensorless card get candidate-k, the others stay healthy
+python3 tools/build_vbios_overrides.py --prom ./dump/prom-0000:e1:00.0.bin --out ./overrides-bypass-X \
+    --sensorless 0000:e1:00.0,0000:X1:00.0 --healthy <the other healthy BDFs>
+sudo install -m 0644 overrides-bypass-X/99-cmp170hx-sensorless.conf /etc/modprobe.d/ && sudo update-initramfs -u && sudo reboot
+# stop inference first; after the reboot X reads 1.55 W in nvidia-smi. Run from the repo root:
+P=/opt/cmp-sensorless-governor/card_profiles.json; G=governor
+sudo python3 $G/calibrate_card_profiles.py --profiles $P --upgrade-v31                     # once: add v3.1 keys
+sudo FOLLOWER=0000:X1:00.0 PROFILES_PATH=$P python3 $G/cmp_sensorless_governor.py --i2c-probe   # ID 0x5449, ~40-50 W idle
+# (a) calibrate: X from its INA3221 with the 295 W INA3221 guard as its brake; leaders from NVML
+sudo python3 $G/calibrate_card_profiles.py --profiles $P --i2c-ground-truth --bypassed-card 0000:X1:00.0 \
+    --duration 90 --trace-out /tmp/cal-X.jsonl --load-cmd "python3 $G/multilevel_load.py --start-in 5 --mode sync --gpus <X + leaders>"
+#     for the healthy twin of the sensorless card add: --twin 0000:81:00.0=0000:e1:00.0
+# (b) closed loop: governor on X (INA3221 audit only) with synced heavy load + a 5 s solo burst on X
+sudo FOLLOWER=0000:X1:00.0 LEADERS=auto EXPECT_LEADERS=2 PROFILES_PATH=$P I2C_FAILSAFE_W=330 \
+    python3 $G/cmp_sensorless_governor.py --i2c-ground-truth --trace-file /tmp/gov-X.jsonl &
+python3 $G/multilevel_load.py --start-in 5 --mode both --solo-bdf 0000:X1:00.0 --gpus <X + leaders> | tee /tmp/load-X.out
+sudo kill %1; sudo FOLLOWER=0000:X1:00.0 python3 $G/cmp_sensorless_governor.py --reset-clocks
+python3 $G/calibrate_card_profiles.py --summarize-gov-trace /tmp/gov-X.jsonl --phases /tmp/load-X.out --target-w <target>
+```
+
+모든 카드를 마치면 운영용 `99-cmp170hx-sensorless.conf` (고장 난 카드만 candidate-k)를 다시 설치하고, `update-initramfs -u` 후 재부팅한다. 참고 결과: §2.5와 [docs/reliability-scorecard.ko.md](docs/reliability-scorecard.ko.md).
+
+### ⑥ 물리적 수리 후: 카드 재보정
 
 1. 수리한 카드를 `candidate-k` 에서 `healthy` 묶음으로 바꾸고 (그 카드를 `--healthy` 에 넣어 ②를 다시 실행), 재부팅한다.
 2. 검증: `diag/i2cscan.py` (매 회 응답 장치 5/5), `diag/i2cprobe.py` (유효 읽기 20/20), 콜드·웜 부팅을 여러 번
@@ -470,26 +532,27 @@ systemctl status cmp-sensorless-governor; journalctl -u cmp-sensorless-governor 
 ## 6. 저장소 구조와 테스트
 
 ```text
-governor/  cmp_sensorless_governor.py   v3 governor (stdlib + ctypes NVML), --self-test (86 checks)
-           calibrate_card_profiles.py   50 ms live calibration + twin target rule
+governor/  cmp_sensorless_governor.py   v3.1 governor (stdlib + ctypes NVML), --self-test, --i2c-ground-truth, --i2c-probe
+           calibrate_card_profiles.py   50 ms live calibration, bypass-boot INA3221 mode + guard, twin rule, --upgrade-v31
            fit_historical_profiles.py   offline profile fitter (leave-one-dataset-out CV) from CSV/JSONL telemetry
            multilevel_load.py           synchronized multi-phase (+ solo) PyTorch load for calibration/validation
-           card_profiles.example.json   example 4-card profile (re-fit for your hardware!)
+           card_profiles.example.json   example 4-card v3.1 profile, bypass-boot calibrated (re-fit for your hardware!)
 diag/      i2creg.py  pmu_trace.py  i2cscan.py  i2cprobe.py        Xid 62 triage (BAR0 read-only / i2c-dev)
 tools/     prom_dump.py  parse_vbios_power_tables.py  build_vbios_overrides.py
 systemd/   cmp-sensorless-governor.service  cmp-sensorless-governor.default  inference-after-governor.conf
-tests/     test_closed_loop_sim.py (fake-NVML closed loop, 4 scenarios)  test_vbios_override_builder.py
-docs/      vbios-power-tables.md  governor-v3.md
+tests/     test_closed_loop_sim.py (fake-NVML closed loop)  test_v31_features.py (INA3221 reader, heavy boost,
+           solo trigger, bypass calibration, i2c guard)  test_vbios_override_builder.py
+docs/      vbios-power-tables.md  governor-v3.md  reliability-scorecard.md  reliability-scorecard.ko.md
 ```
 
 ```bash
-python3 -m unittest discover -s tests -v          # ~25 s (closed-loop scenarios run in real time)
+python3 -m unittest discover -s tests -v          # ~1 min (closed-loop scenarios run in real time)
 python3 governor/cmp_sensorless_governor.py --self-test
 CMP_PROM_DUMP=./dump/prom-0000:e1:00.0.bin python3 -m unittest tests.test_vbios_override_builder -v
 #   ^ optional: proves your 92.00.6D.00.0A dump reproduces the hardware-verified override files bit-for-bit
 ```
 
-전체 테스트는 약 25초 걸린다 (폐루프 시나리오가 실제 시간으로 돌기 때문). 마지막 명령은 선택 사항으로, 여러분의
+전체 테스트는 약 1분 걸린다 (폐루프 시나리오가 실제 시간으로 돌기 때문). 마지막 명령은 선택 사항으로, 여러분의
 `92.00.6D.00.0A` 덤프가 하드웨어에서 검증된 오버라이드 파일을 비트 단위로 똑같이 재현하는지 증명한다.
 
 ## 라이선스 및 면책

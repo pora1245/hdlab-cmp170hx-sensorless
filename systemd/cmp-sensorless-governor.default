@@ -18,6 +18,15 @@ TARGET_W=auto
 
 # Solo mode: follower busy while every leader idles for this long -> conservative per-clock worst-case envelope.
 SOLO_DEBOUNCE_S=0.15
+# v3.1: die-temperature solo trigger. Leaders quiet + follower core temperature up >= SOLO_DT_C within 0.35 s
+# -> solo at once (NVML utilisation/clock lag ~0.4 s; the die heats +4..5 C within ~0.1 s). 0 = off.
+SOLO_DT_C=3
+
+# v3.1: audit-only INA3221 read over /dev/i2c (--i2c-ground-truth). Production with a DEAD sensor bus: keep 0.
+# Only for test boots of a healthy card booted on the bypass (its I2CC bus still works). Never used for control.
+I2C_GROUND_TRUTH=0
+# Optional test-boot interlock: INA3221 watts above this for 0.3 s -> 600 MHz for 2 s (only lowers). 0 = off.
+I2C_FAILSAFE_W=0
 
 # Stage-3 fail-safe if any leader's enforced power limit is raised above this (the model assumes leaders
 # are PMU-limited at their normal limit).

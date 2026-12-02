@@ -7,7 +7,7 @@
 > (`gpu-unlock`, fuse/“Goldilocks” voltage-glitch mod). The cause is a dead or degraded **`INA3221`** power
 > monitor bus (**PMU I2C port 2 = `I2CC`, address `0x40`**). The workaround keeps such a card in service at
 > full speed: **VBIOS “Candidate K” RAM overrides** (lift the **`SW Power Cap 210 MHz`** lock) plus a host-side
-> **v3 calibrated multi-sensor, sensorless power governor**.
+> **v3.1 calibrated multi-sensor, sensorless power governor**.
 
 | Production result (4× CMP 170HX, TP4 LLM serving, 1 card sensorless) | |
 |---|---|
@@ -16,6 +16,7 @@
 | Sensorless card at the open **1,470 MHz** ceiling | **98.5 %** of ticks |
 | Max temperature, sensorless card | **61 °C core / 66 °C HBM** |
 | Estimator accuracy (cross-validated, loaded samples) | **MAE 8–10 W** per card |
+| v3.1 vs. a real wattmeter (`INA3221` read over `/dev/i2c` on cards booted in true bypass mode) | **MAE 2.6 W at the 300 W cap, 6.2 W all steady load, R² 0.92; 0 % of steady-saturated ticks > 300 W** |
 
 Everything here is clean-room, **Apache-2.0**, pure Python 3 standard library (+ `ctypes` for NVML / BAR0).
 **No NVIDIA firmware is distributed**: the VBIOS overrides are generated from *your own* card's dump.
@@ -38,7 +39,9 @@ Everything here is clean-room, **Apache-2.0**, pure Python 3 standard library (+
 6. [Repository layout and tests](#6-repository-layout-and-tests)
 
 Deeper notes: [docs/vbios-power-tables.md](docs/vbios-power-tables.md) (VBIOS `BIT 'P'` tables, override format,
-every candidate tried) · [docs/governor-v3.md](docs/governor-v3.md) (estimator, control law, calibration, logs).
+every candidate tried) · [docs/governor-v3.md](docs/governor-v3.md) (estimator, control law, calibration, logs) ·
+[docs/reliability-scorecard.md](docs/reliability-scorecard.md) (accuracy and > 300 W risk measured against a real
+wattmeter; [한국어](docs/reliability-scorecard.ko.md)).
 
 ---
 
@@ -226,12 +229,38 @@ live sensors can stand in for the blind one.
 | | v1 / v2 “follower” | **v3 calibrated multi-sensor governor** |
 |---|---|---|
 | Estimate | `1.22 × max(peer power)` | per-card physics: static (idle + leakage·T + P0 step) + each leader's dynamic power × `peer_scale` × `(f_self / f_leader)^γ`, weighted over all leaders |
-| Power limits | all 4 cards forced to **200 W** | healthy cards stay at **300 W**; blind card capped at its calibrated `TARGET_W` (272 W) |
+| Power limits | all 4 cards forced to **200 W** | healthy cards stay at **300 W**; blind card capped at its calibrated `TARGET_W` (272 W; 280.7 W in v3.1) |
 | Idle | clock locked to 900 MHz | **open 1,470 MHz ceiling** whenever the estimate is below target (0 ms boost latency) |
 | Leader idle, follower busy | invisible | **solo mode** after 0.15 s: conservative per-clock worst-case envelope |
 | Thermal | absolute only | **slot-relative** temperature vs. peers (calibrated baselines, e.g. `0.0 °C` delta warn) + absolute stages |
 | Error | 65–75 W over-estimation | **MAE 8–10 W** (cross-validated) |
 | Serving cost | **15–20 % TP4 slowdown** | **0.0 %** vs. stock 300 W, 6+ h / 452,994 ticks, `Xid 0` |
+
+#### v3.1: measured against a real wattmeter
+
+A healthy card booted on Candidate K behaves exactly like the broken one: NVML shows 1.55 W and the PMU brake is off. Its `I2CC` bus still works, though, so its true board power can be read straight from the `INA3221` over `/dev/i2c`. Three healthy cards (110, 108 and 128 SM) were booted this way one at a time, which gave real ground truth for the sensorless estimate. That led to four changes:
+
+* **Heavy-load boost.**
+  - The problem: at a shared 300 W cap, a card's clock reflects its SM count and V-F bin. The `(f ratio)^γ` term misread this as a power gap and underestimated the 128-SM card by −33 W under dense GEMM.
+  - The fix: a per-pair `heavy_boost` (close to the SM-count ratio) applies only while the leader sits at its cap below about 1300 MHz.
+  - Result: steady 300 W GEMM error is now −3 … +1 W, and serving is unchanged.
+* **Die-temperature solo trigger** (`SOLO_DT_C=3`).
+  - The problem: NVML utilisation lags a solo burst by about 0.4 s, but the die heats up +5 °C within 0.1 s.
+  - Result: the solo flag comes at +0.19 s instead of +0.5 s, and a 108-SM card's burst peak drops from 361 W to 290 W.
+* **`--i2c-ground-truth`.** A read-only `INA3221` audit (`W = 1.0221 · Σ V_bus·V_shunt/5 mΩ − 0.62 W`, checked to within 1.6–2.8 W). It is used only for logging, never for control, and is off in production.
+* **Bypass-boot calibration** (`calibrate_card_profiles.py --i2c-ground-truth --bypassed-card`).
+  - An `INA3221`-based guard replaces the missing PMU brake while the card is being measured.
+  - Transitions and solo phases are filtered out of the fit.
+  - The blind model was already within 0.5–1.5 W of the per-card fit. The 126-SM sensorless card's target, derived from its 128-SM twin, rose from 272 W to **280.7 W**.
+
+| Card (true bypass, `INA3221` truth) | MAE before → after | Steady heavy at the cap (MAE / bias) | Recommended target |
+|---|---|---|---|
+| 110 SM | 7.1 → 6.6 W | 1.8 / +1.2 W | 279.3 W |
+| 108 SM | 7.2 → 6.9 W | 2.0 / −1.6 W | 283.2 W |
+| 128 SM | 7.7 → 6.5 W | 3.9 / +3.5 W | 283.7 W |
+| 126 SM sensorless (twin of the 128 SM) | — | — | **280.7 W** |
+
+Full regime-by-regime numbers, the probability of exceeding 300 W, and operating guidance are in [docs/reliability-scorecard.md](docs/reliability-scorecard.md).
 
 ---
 
@@ -257,9 +286,9 @@ Every 50 ms the governor:
 
 1. **Estimates** the blind card's power from every healthy leader *b*:
    `P_static = p8_idle_w + leak_w_per_c·T + p0_idle_delta_w·[f > 420 MHz]`,
-   `dyn_b = max(0, P_b − P_static(b)) · peer_scale[b] · (f_self / f_b)^γ` (γ ≈ 1.7),
-   `est = P_static + Σ w_b·dyn_b / Σ w_b`. If the follower is busy while every leader idles for 0.15 s
-   (**solo mode**) it uses `max(est, P_static + solo_dyn_w_at_ref · (f / 1095 MHz)²)`.
+   `dyn_b = max(0, P_b − P_static(b)) · peer_scale[b] · heavy_boost[b]^w_b · (f_self / f_b)^γ` (γ ≈ 1.7).
+   `w_b` is 1 only while leader *b* sits at its power cap below about 1300 MHz (v3.1 heavy-load gate).
+   `est = P_static + Σ w_b·dyn_b / Σ w_b`. If the follower is busy while every leader idles (**solo mode**: after 0.15 s of utilisation, or at once on a ≥ 3 °C die-temperature jump), it uses `max(est, P_static + solo_dyn_w_at_ref · (f / 1095 MHz)²)`.
 2. **Controls**: EMA 0.35 s; below `TARGET_W` → **open ceiling 1,470 MHz**; above → solve the clock that
    brings the model to target, drop at once (raw estimate > target + 60 W, or solo, acts the same tick), rise
    ≤ 120 MHz per tick, jump back to 1,470 only when the model predicts even 1,470 MHz stays 25 W under target.
@@ -268,10 +297,9 @@ Every 50 ms the governor:
    ≥ 82 °C HBM or relative + 2 °C → trim 90 MHz/s at once; (3) **fail-safe** ≥ 85 °C / HBM ≥ 90 °C, a leader
    power limit raised above 305 W, stale samples, NVML errors or lost leaders → clock ≤ 600 MHz (never raised),
    `KILL_CMD` after 5 s.
-4. **Audits** itself: if the follower's own sensor is alive (pre-reboot test or a repaired card), `actual_w` and
-   `err_w = est_ema − actual_w` are *logged only* — never used for control.
+4. **Audits** itself. If the follower's own sensor is alive (pre-reboot test or a repaired card), `actual_w` and `err_w = est_ema − actual_w` are *logged only*, never used for control. With `--i2c-ground-truth` (v3.1, off by default), a bypassed follower whose `I2CC` bus still works is audited from its `INA3221` instead.
 
-Details, parameters and log format: [docs/governor-v3.md](docs/governor-v3.md).
+Details, parameters and log format: [docs/governor-v3.md](docs/governor-v3.md). Measured accuracy: [docs/reliability-scorecard.md](docs/reliability-scorecard.md).
 
 ---
 
@@ -304,9 +332,9 @@ Details, parameters and log format: [docs/governor-v3.md](docs/governor-v3.md).
 4. **TP4 lockstep assumption.** The estimator is accurate when all cards run the same model in tensor parallel.
    Independent workloads on the blind card fall back to the conservative solo envelope. Do not raise the leaders'
    power limits above `LEADER_MAX_LIMIT_W` (it triggers the fail-safe on purpose).
-5. **Profiles are per physical card.** The example profile is from one server; re-fit and calibrate yours
-   (`fit_historical_profiles.py`, `calibrate_card_profiles.py`). The blind card's own target comes from a healthy
-   **twin** with a similar SM count plus a margin (production: 128-SM twin margin 29.5 W → **272.0 W**).
+5. **Profiles are per physical card.** The example profile is from one server; re-fit and calibrate yours (`fit_historical_profiles.py`, `calibrate_card_profiles.py`). The blind card's own target comes from a healthy **twin** with a similar SM count, plus a margin.
+   - v3.1, twin measured in true bypass mode: 128-SM twin margin 16.3 W → **280.7 W**.
+   - v3: 29.5 W → 272.0 W.
 6. **The underlying defect keeps evolving.** Uncleaned, corrosive flux can keep migrating and attack nearby
    traces (e.g. `PEX_RST_BUF*` next to the tap — a PCIe reset fault would take the card off the bus entirely).
    Treat sensorless operation as a **bridge until a physical repair**, inspect the area periodically.
@@ -318,6 +346,11 @@ Details, parameters and log format: [docs/governor-v3.md](docs/governor-v3.md).
    healthy cards' power).
 9. **Warranty / legality.** These cards are modified hardware; VBIOS RAM overrides are volatile (applied at every
    driver load, nothing is flashed) but you are operating outside every vendor specification.
+10. **Bypass-boot calibration (v3.1) puts a healthy card into the same blind state.**
+    - Load it only while the calibration's `INA3221` guard (`--guard-w`) **or** the governor is running, never both at once.
+    - Give the governor test `I2C_FAILSAFE_W` (e.g. 330 W) as a backstop.
+    - Use `--i2c-ground-truth` only on cards whose `I2CC` bus is healthy. **Never** use it on the card with the dead sensor; production keeps `I2C_GROUND_TRUTH=0`.
+    - Run `--reset-clocks` afterwards, and restore the production `modprobe.d` file before returning to service.
 
 ---
 
@@ -433,13 +466,40 @@ journalctl -k -b | grep -cE "Xid|RmInitAdapter failed"                  # expect
 nvidia-smi --query-gpu=pci.bus_id,power.draw,clocks.sm,clocks_event_reasons.active --format=csv
 #   the sensorless card shows ~1.55 W; no SW Power Cap (0x4) under load
 systemctl status cmp-sensorless-governor; journalctl -u cmp-sensorless-governor -f
-#   {"ev": "tick", "target_w": 272.0, "est_w": ..., "ceiling": 1470, "mode": "open", "faults": 0, ...}
+#   {"ev": "tick", "target_w": 280.7, "est_w": ..., "ceiling": 1470, "mode": "open", "faults": 0, ...}
 ```
 
 Rollback: remove `/etc/modprobe.d/99-cmp170hx-sensorless.conf`, `update-initramfs -u`, reboot (the card returns
 to `Xid 62` until repaired). Keep the governor enabled until the overrides are gone.
 
-### ⑤ After a physical repair: re-calibrate the card
+### ⑤ Optional (v3.1): ground-truth calibration on Candidate-K bypass boots
+
+This measures the estimator against a real wattmeter. Each healthy card X is booted once on Candidate K, so it is as blind as the broken card. Its intact `I2CC` bus still lets Linux read its `INA3221`. The sensorless card stays on Candidate K the whole time and idles.
+
+```bash
+# per healthy card X (one reboot each): X and the sensorless card get candidate-k, the others stay healthy
+python3 tools/build_vbios_overrides.py --prom ./dump/prom-0000:e1:00.0.bin --out ./overrides-bypass-X \
+    --sensorless 0000:e1:00.0,0000:X1:00.0 --healthy <the other healthy BDFs>
+sudo install -m 0644 overrides-bypass-X/99-cmp170hx-sensorless.conf /etc/modprobe.d/ && sudo update-initramfs -u && sudo reboot
+# stop inference first; after the reboot X reads 1.55 W in nvidia-smi. Run from the repo root:
+P=/opt/cmp-sensorless-governor/card_profiles.json; G=governor
+sudo python3 $G/calibrate_card_profiles.py --profiles $P --upgrade-v31                     # once: add v3.1 keys
+sudo FOLLOWER=0000:X1:00.0 PROFILES_PATH=$P python3 $G/cmp_sensorless_governor.py --i2c-probe   # ID 0x5449, ~40-50 W idle
+# (a) calibrate: X from its INA3221 with the 295 W INA3221 guard as its brake; leaders from NVML
+sudo python3 $G/calibrate_card_profiles.py --profiles $P --i2c-ground-truth --bypassed-card 0000:X1:00.0 \
+    --duration 90 --trace-out /tmp/cal-X.jsonl --load-cmd "python3 $G/multilevel_load.py --start-in 5 --mode sync --gpus <X + leaders>"
+#     for the healthy twin of the sensorless card add: --twin 0000:81:00.0=0000:e1:00.0
+# (b) closed loop: governor on X (INA3221 audit only) with synced heavy load + a 5 s solo burst on X
+sudo FOLLOWER=0000:X1:00.0 LEADERS=auto EXPECT_LEADERS=2 PROFILES_PATH=$P I2C_FAILSAFE_W=330 \
+    python3 $G/cmp_sensorless_governor.py --i2c-ground-truth --trace-file /tmp/gov-X.jsonl &
+python3 $G/multilevel_load.py --start-in 5 --mode both --solo-bdf 0000:X1:00.0 --gpus <X + leaders> | tee /tmp/load-X.out
+sudo kill %1; sudo FOLLOWER=0000:X1:00.0 python3 $G/cmp_sensorless_governor.py --reset-clocks
+python3 $G/calibrate_card_profiles.py --summarize-gov-trace /tmp/gov-X.jsonl --phases /tmp/load-X.out --target-w <target>
+```
+
+When every card is done, reinstall the production `99-cmp170hx-sensorless.conf` (only the broken card on candidate-k), `update-initramfs -u`, and reboot. Reference results: §2.5 and [docs/reliability-scorecard.md](docs/reliability-scorecard.md).
+
+### ⑥ After a physical repair: re-calibrate the card
 
 1. Switch the repaired card from `candidate-k` to the `healthy` bundle (re-run ② with it in `--healthy`), reboot.
 2. Verify: `diag/i2cscan.py` (5/5 responders every pass), `diag/i2cprobe.py` (20/20 valid reads), no `Xid` over
@@ -455,20 +515,21 @@ to `Xid 62` until repaired). Keep the governor enabled until the overrides are g
 ## 6. Repository layout and tests
 
 ```text
-governor/  cmp_sensorless_governor.py   v3 governor (stdlib + ctypes NVML), --self-test (86 checks)
-           calibrate_card_profiles.py   50 ms live calibration + twin target rule
+governor/  cmp_sensorless_governor.py   v3.1 governor (stdlib + ctypes NVML), --self-test, --i2c-ground-truth, --i2c-probe
+           calibrate_card_profiles.py   50 ms live calibration, bypass-boot INA3221 mode + guard, twin rule, --upgrade-v31
            fit_historical_profiles.py   offline profile fitter (leave-one-dataset-out CV) from CSV/JSONL telemetry
            multilevel_load.py           synchronized multi-phase (+ solo) PyTorch load for calibration/validation
-           card_profiles.example.json   example 4-card profile (re-fit for your hardware!)
+           card_profiles.example.json   example 4-card v3.1 profile, bypass-boot calibrated (re-fit for your hardware!)
 diag/      i2creg.py  pmu_trace.py  i2cscan.py  i2cprobe.py        Xid 62 triage (BAR0 read-only / i2c-dev)
 tools/     prom_dump.py  parse_vbios_power_tables.py  build_vbios_overrides.py
 systemd/   cmp-sensorless-governor.service  cmp-sensorless-governor.default  inference-after-governor.conf
-tests/     test_closed_loop_sim.py (fake-NVML closed loop, 4 scenarios)  test_vbios_override_builder.py
-docs/      vbios-power-tables.md  governor-v3.md
+tests/     test_closed_loop_sim.py (fake-NVML closed loop)  test_v31_features.py (INA3221 reader, heavy boost,
+           solo trigger, bypass calibration, i2c guard)  test_vbios_override_builder.py
+docs/      vbios-power-tables.md  governor-v3.md  reliability-scorecard.md  reliability-scorecard.ko.md
 ```
 
 ```bash
-python3 -m unittest discover -s tests -v          # ~25 s (closed-loop scenarios run in real time)
+python3 -m unittest discover -s tests -v          # ~1 min (closed-loop scenarios run in real time)
 python3 governor/cmp_sensorless_governor.py --self-test
 CMP_PROM_DUMP=./dump/prom-0000:e1:00.0.bin python3 -m unittest tests.test_vbios_override_builder -v
 #   ^ optional: proves your 92.00.6D.00.0A dump reproduces the hardware-verified override files bit-for-bit
