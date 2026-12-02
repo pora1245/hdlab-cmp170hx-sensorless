@@ -1,0 +1,34 @@
+# /etc/default/cmp-sensorless-governor -- environment for cmp-sensorless-governor.service
+# Every variable is read once at start; `systemctl restart cmp-sensorless-governor` after editing.
+
+# BDF of the sensorless card (booted with the candidate-k VBIOS overrides). REQUIRED.
+FOLLOWER=0000:E1:00.0
+
+# Healthy cards whose live power sensors stand in for the follower's load.
+# auto = every other card in card_profiles.json that reads a real (>= 10 W) power value.
+# An explicit list makes a missing leader fatal at start instead of silently running with fewer.
+LEADERS=0000:81:00.0,0000:A1:00.0,0000:C1:00.0
+EXPECT_LEADERS=3
+MIN_LEADERS=2
+
+PROFILES_PATH=/opt/cmp-sensorless-governor/card_profiles.json
+
+# auto = recommended_target_w of the follower's profile (265-285 W). A number overrides, e.g. TARGET_W=270
+TARGET_W=auto
+
+# Solo mode: follower busy while every leader idles for this long -> conservative per-clock worst-case envelope.
+SOLO_DEBOUNCE_S=0.15
+
+# Stage-3 fail-safe if any leader's enforced power limit is raised above this (the model assumes leaders
+# are PMU-limited at their normal limit).
+LEADER_MAX_LIMIT_W=305
+
+PERIOD=0.05
+EMA_S=0.35
+MAX_MHZ=1470
+FAILSAFE_MHZ=600
+
+# Run after KILL_AFTER_S (5 s) of continuous fault (NVML error, lost leader, follower >= 85 C / HBM >= 90 C).
+# Stop the GPU workload so the blind card cannot run away. Example for docker-based vLLM containers:
+# (whole value in double quotes so systemd keeps the inner single quotes; executed with /bin/sh)
+KILL_CMD="docker ps --format '{{.Names}}' | grep -E '^vllm' | xargs -r docker stop -t 20"

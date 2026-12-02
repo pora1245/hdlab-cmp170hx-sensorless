@@ -1,0 +1,28 @@
+[Unit]
+Description=CMP 170HX sensorless power governor (host-side power cap for a card booted with the VBIOS sensor bypass)
+# The governor only needs the driver + NVML. If you set power limits / persistence in another unit,
+# order after it here (e.g. After=nvidia-persistenced.service my-gpu-power.service).
+After=nvidia-persistenced.service systemd-modules-load.service
+Wants=nvidia-persistenced.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+EnvironmentFile=/etc/default/cmp-sensorless-governor
+# -I: isolated mode (stdlib + ctypes only, ignores user site-packages / PYTHON* env)
+ExecStart=/usr/bin/python3 -I /opt/cmp-sensorless-governor/cmp_sensorless_governor.py
+# On ANY exit (crash, stop, watchdog kill) lock the follower to <= FAILSAFE_MHZ. The fail-safe never raises a
+# clock; if even that fails it runs KILL_CMD. Note: stopping the unit while the follower is absent from NVML
+# therefore runs KILL_CMD (stops your inference containers) -- that is intended.
+ExecStopPost=/usr/bin/python3 -I /opt/cmp-sensorless-governor/cmp_sensorless_governor.py --failsafe
+# The loop pings the watchdog every 50 ms; a hung NVML call for > 5 s gets the process killed -> ExecStopPost.
+WatchdogSec=5
+Restart=always
+RestartSec=2
+Nice=-5
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.pyo
+*.bin
+*.rom
+*.jsonl
+*.log
+*.tmp
+*.bak-*
+.DS_Store
+.venv/
+venv/
+/overrides/
+/dump/
+card_profiles.json
+fit_report.json

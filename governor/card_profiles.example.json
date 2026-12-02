@@ -1,0 +1,511 @@
+{
+ "schema": "cmp-card-profiles/v3",
+ "revision": "example-4card-ga100-hist-fit+live-targets",
+ "comment": "EXAMPLE ONLY. Fitted on one 4x CMP 170HX (GA100, 80 GiB, 300 W) TP4 server: 3 healthy cards + 1 sensorless card. Coefficients are per physical card (SM count, slot airflow, leakage) and MUST be re-fitted for your hardware with fit_historical_profiles.py and calibrate_card_profiles.py before use. recommended_target_w values are the live-tuned 50 ms targets used in production (sensorless card: 272.0 W derived from its 128-SM twin).",
+ "generated_by": "fit_initial_profiles.py",
+ "model": "P_static=p8_idle_w+leak_w_per_c*T+p0_idle_delta_w*[f>p0_mhz_threshold]; dyn_b=max(0,P_b-P_static_b)*peer_scale[b]*(f_self/f_b)^dvfs_gamma (f ratio clamped 0.2..2.5; 0 if self idle u==0,f<=300 while u_b>20); est=P_static+sum(w_b*dyn_b)/sum(w_b); solo=P_static+solo_dyn_w_at_ref*(f/solo_ref_mhz)^solo_gamma",
+ "cards": {
+  "0000:81:00.0": {
+   "name": "81",
+   "bdf": "0000:81:00.0",
+   "slot": 3,
+   "sm_count": 128,
+   "p8_idle_w": 30.85,
+   "leak_w_per_c": 0.233,
+   "p0_idle_delta_w": 8.305,
+   "p0_mhz_threshold": 420,
+   "dvfs_gamma": 1.7,
+   "peer_scale": {
+    "0000:A1:00.0": 0.9761,
+    "0000:C1:00.0": 1.0055,
+    "0000:E1:00.0": 0.9865
+   },
+   "peer_weight": {
+    "0000:A1:00.0": 0.3165,
+    "0000:C1:00.0": 0.3125,
+    "0000:E1:00.0": 0.371
+   },
+   "solo_ref_mhz": 1095,
+   "solo_dyn_w_at_ref": 273.8,
+   "solo_gamma": 2.0,
+   "rel_temp": {
+    "hard_delta_c": 2.0,
+    "min_core_c": 50.0,
+    "sustain_s": 5.0,
+    "peer": {
+     "0000:A1:00.0": {
+      "baseline_c": -7.0,
+      "p99_c": -3.0,
+      "max_c": 0.0,
+      "sustained_max_c": -4.0,
+      "warn_diff_c": -3.5,
+      "hard_diff_c": -1.5,
+      "n": 1985,
+      "loaded_s": 3448
+     },
+     "0000:C1:00.0": {
+      "baseline_c": -4.0,
+      "p99_c": -1.0,
+      "max_c": 1.0,
+      "sustained_max_c": -2.0,
+      "warn_diff_c": -1.0,
+      "hard_diff_c": 1.0,
+      "n": 1985,
+      "loaded_s": 3456
+     },
+     "0000:E1:00.0": {
+      "baseline_c": 0.0,
+      "p99_c": 3.0,
+      "max_c": 4.0,
+      "sustained_max_c": 3.0,
+      "warn_diff_c": 3.5,
+      "hard_diff_c": 5.5,
+      "n": 1981,
+      "loaded_s": 3450
+     }
+    },
+    "avg": {
+     "0000:A1:00.0+0000:C1:00.0+0000:E1:00.0": {
+      "baseline_c": -3.67,
+      "p99_c": -2.0,
+      "max_c": 0.0,
+      "sustained_max_c": -2.0,
+      "warn_diff_c": -0.5,
+      "hard_diff_c": 1.5,
+      "n": 1967,
+      "loaded_s": 3445
+     },
+     "0000:A1:00.0+0000:C1:00.0": {
+      "baseline_c": -5.5,
+      "p99_c": -2.5,
+      "max_c": 0.0,
+      "sustained_max_c": -3.0,
+      "warn_diff_c": -2.5,
+      "hard_diff_c": -0.5,
+      "n": 1977,
+      "loaded_s": 3446
+     },
+     "0000:A1:00.0+0000:E1:00.0": {
+      "baseline_c": -3.5,
+      "p99_c": -1.5,
+      "max_c": 0.0,
+      "sustained_max_c": -1.5,
+      "warn_diff_c": -0.5,
+      "hard_diff_c": 1.5,
+      "n": 1971,
+      "loaded_s": 3447
+     },
+     "0000:C1:00.0+0000:E1:00.0": {
+      "baseline_c": -2.5,
+      "p99_c": 0.0,
+      "max_c": 2.0,
+      "sustained_max_c": 0.0,
+      "warn_diff_c": 0.5,
+      "hard_diff_c": 2.5,
+      "n": 1975,
+      "loaded_s": 3447
+     }
+    }
+   },
+   "recommended_target_w": 270.5,
+   "calibration": {
+    "source": "historical+live",
+    "static_fit": {
+     "n_idle": 936,
+     "n_used": 884,
+     "idle_mae": 0.31
+    },
+    "solo_fit": {
+     "burn300_n": 120,
+     "burn300_max": 268.4,
+     "burn300_p50": 252.9,
+     "other_sets_n": 1821,
+     "other_sets_max": 183.2,
+     "other_sets_exceed": 0
+    },
+    "cv_loaded_p1_worst_w": -44.33,
+    "safety_margin_w": 29.5,
+    "live_runs": []
+   }
+  },
+  "0000:A1:00.0": {
+   "name": "A1",
+   "bdf": "0000:A1:00.0",
+   "slot": 4,
+   "sm_count": 110,
+   "p8_idle_w": 27.001,
+   "leak_w_per_c": 0.413,
+   "p0_idle_delta_w": 8.513,
+   "p0_mhz_threshold": 420,
+   "dvfs_gamma": 1.7,
+   "peer_scale": {
+    "0000:81:00.0": 1.016,
+    "0000:C1:00.0": 1.0133,
+    "0000:E1:00.0": 0.9947
+   },
+   "peer_weight": {
+    "0000:81:00.0": 0.2686,
+    "0000:C1:00.0": 0.3853,
+    "0000:E1:00.0": 0.3461
+   },
+   "solo_ref_mhz": 1095,
+   "solo_dyn_w_at_ref": 248.7,
+   "solo_gamma": 2.0,
+   "rel_temp": {
+    "hard_delta_c": 2.0,
+    "min_core_c": 50.0,
+    "sustain_s": 5.0,
+    "peer": {
+     "0000:81:00.0": {
+      "baseline_c": 7.0,
+      "p99_c": 9.0,
+      "max_c": 10.0,
+      "sustained_max_c": 9.0,
+      "warn_diff_c": 10.0,
+      "hard_diff_c": 12.0,
+      "n": 1985,
+      "loaded_s": 3448
+     },
+     "0000:C1:00.0": {
+      "baseline_c": -2.0,
+      "p99_c": 4.0,
+      "max_c": 6.0,
+      "sustained_max_c": 4.0,
+      "warn_diff_c": 4.5,
+      "hard_diff_c": 6.5,
+      "n": 8229,
+      "loaded_s": 10984
+     },
+     "0000:E1:00.0": {
+      "baseline_c": 4.0,
+      "p99_c": 10.0,
+      "max_c": 11.0,
+      "sustained_max_c": 11.0,
+      "warn_diff_c": 11.5,
+      "hard_diff_c": 13.5,
+      "n": 8229,
+      "loaded_s": 10980
+     }
+    },
+    "avg": {
+     "0000:81:00.0+0000:C1:00.0+0000:E1:00.0": {
+      "baseline_c": 5.0,
+      "p99_c": 7.67,
+      "max_c": 8.67,
+      "sustained_max_c": 8.0,
+      "warn_diff_c": 8.5,
+      "hard_diff_c": 10.5,
+      "n": 1967,
+      "loaded_s": 3445
+     },
+     "0000:81:00.0+0000:C1:00.0": {
+      "baseline_c": 4.5,
+      "p99_c": 6.5,
+      "max_c": 7.5,
+      "sustained_max_c": 6.5,
+      "warn_diff_c": 7.5,
+      "hard_diff_c": 9.5,
+      "n": 1977,
+      "loaded_s": 3446
+     },
+     "0000:81:00.0+0000:E1:00.0": {
+      "baseline_c": 6.5,
+      "p99_c": 9.5,
+      "max_c": 10.5,
+      "sustained_max_c": 10.0,
+      "warn_diff_c": 10.5,
+      "hard_diff_c": 12.5,
+      "n": 1971,
+      "loaded_s": 3447
+     },
+     "0000:C1:00.0+0000:E1:00.0": {
+      "baseline_c": 1.0,
+      "p99_c": 6.5,
+      "max_c": 8.0,
+      "sustained_max_c": 7.5,
+      "warn_diff_c": 8.0,
+      "hard_diff_c": 10.0,
+      "n": 8210,
+      "loaded_s": 10968
+     }
+    }
+   },
+   "recommended_target_w": 280.8,
+   "calibration": {
+    "source": "historical+live",
+    "static_fit": {
+     "n_idle": 1658,
+     "n_used": 1569,
+     "idle_mae": 0.48
+    },
+    "solo_fit": {
+     "burn300_n": 120,
+     "burn300_max": 243.9,
+     "burn300_p50": 224.2,
+     "other_sets_n": 8001,
+     "other_sets_max": 160.8,
+     "other_sets_exceed": 0
+    },
+    "cv_loaded_p1_worst_w": -32.5,
+    "safety_margin_w": 19.2,
+    "live_runs": []
+   }
+  },
+  "0000:C1:00.0": {
+   "name": "C1",
+   "bdf": "0000:C1:00.0",
+   "slot": 2,
+   "sm_count": 108,
+   "p8_idle_w": 28.082,
+   "leak_w_per_c": 0.3058,
+   "p0_idle_delta_w": 8.155,
+   "p0_mhz_threshold": 420,
+   "dvfs_gamma": 1.7,
+   "peer_scale": {
+    "0000:81:00.0": 0.9861,
+    "0000:A1:00.0": 0.979,
+    "0000:E1:00.0": 0.9778
+   },
+   "peer_weight": {
+    "0000:81:00.0": 0.273,
+    "0000:A1:00.0": 0.369,
+    "0000:E1:00.0": 0.358
+   },
+   "solo_ref_mhz": 1095,
+   "solo_dyn_w_at_ref": 238.7,
+   "solo_gamma": 2.0,
+   "rel_temp": {
+    "hard_delta_c": 2.0,
+    "min_core_c": 50.0,
+    "sustain_s": 5.0,
+    "peer": {
+     "0000:81:00.0": {
+      "baseline_c": 4.0,
+      "p99_c": 8.0,
+      "max_c": 9.0,
+      "sustained_max_c": 8.0,
+      "warn_diff_c": 8.5,
+      "hard_diff_c": 10.5,
+      "n": 1985,
+      "loaded_s": 3456
+     },
+     "0000:A1:00.0": {
+      "baseline_c": 2.0,
+      "p99_c": 3.0,
+      "max_c": 4.0,
+      "sustained_max_c": 3.0,
+      "warn_diff_c": 5.0,
+      "hard_diff_c": 7.0,
+      "n": 8229,
+      "loaded_s": 10984
+     },
+     "0000:E1:00.0": {
+      "baseline_c": 6.0,
+      "p99_c": 10.0,
+      "max_c": 11.0,
+      "sustained_max_c": 10.0,
+      "warn_diff_c": 10.5,
+      "hard_diff_c": 12.5,
+      "n": 8224,
+      "loaded_s": 10978
+     }
+    },
+    "avg": {
+     "0000:81:00.0+0000:A1:00.0+0000:E1:00.0": {
+      "baseline_c": 1.33,
+      "p99_c": 6.33,
+      "max_c": 6.67,
+      "sustained_max_c": 6.33,
+      "warn_diff_c": 7.0,
+      "hard_diff_c": 9.0,
+      "n": 1967,
+      "loaded_s": 3445
+     },
+     "0000:81:00.0+0000:A1:00.0": {
+      "baseline_c": 0.5,
+      "p99_c": 4.5,
+      "max_c": 5.0,
+      "sustained_max_c": 4.5,
+      "warn_diff_c": 5.0,
+      "hard_diff_c": 7.0,
+      "n": 1977,
+      "loaded_s": 3446
+     },
+     "0000:81:00.0+0000:E1:00.0": {
+      "baseline_c": 3.5,
+      "p99_c": 9.0,
+      "max_c": 9.5,
+      "sustained_max_c": 9.0,
+      "warn_diff_c": 9.5,
+      "hard_diff_c": 11.5,
+      "n": 1975,
+      "loaded_s": 3447
+     },
+     "0000:A1:00.0+0000:E1:00.0": {
+      "baseline_c": 4.5,
+      "p99_c": 5.0,
+      "max_c": 6.0,
+      "sustained_max_c": 5.5,
+      "warn_diff_c": 7.5,
+      "hard_diff_c": 9.5,
+      "n": 8210,
+      "loaded_s": 10968
+     }
+    }
+   },
+   "recommended_target_w": 285.0,
+   "calibration": {
+    "source": "historical+live",
+    "static_fit": {
+     "n_idle": 1658,
+     "n_used": 1582,
+     "idle_mae": 0.46
+    },
+    "solo_fit": {
+     "burn300_n": 120,
+     "burn300_max": 234.0,
+     "burn300_p50": 220.7,
+     "other_sets_n": 8005,
+     "other_sets_max": 152.8,
+     "other_sets_exceed": 0
+    },
+    "cv_loaded_p1_worst_w": -35.84,
+    "safety_margin_w": 15.0,
+    "live_runs": []
+   }
+  },
+  "0000:E1:00.0": {
+   "name": "E1",
+   "bdf": "0000:E1:00.0",
+   "slot": 1,
+   "sm_count": 126,
+   "p8_idle_w": 28.96,
+   "leak_w_per_c": 0.2489,
+   "p0_idle_delta_w": 8.504,
+   "p0_mhz_threshold": 420,
+   "dvfs_gamma": 1.7,
+   "peer_scale": {
+    "0000:81:00.0": 1.0082,
+    "0000:A1:00.0": 0.9958,
+    "0000:C1:00.0": 1.0134
+   },
+   "peer_weight": {
+    "0000:81:00.0": 0.3264,
+    "0000:A1:00.0": 0.325,
+    "0000:C1:00.0": 0.3486
+   },
+   "solo_ref_mhz": 1095,
+   "solo_dyn_w_at_ref": 267.6,
+   "solo_gamma": 2.0,
+   "rel_temp": {
+    "hard_delta_c": 2.0,
+    "min_core_c": 50.0,
+    "sustain_s": 5.0,
+    "peer": {
+     "0000:81:00.0": {
+      "baseline_c": 0.0,
+      "p99_c": 1.0,
+      "max_c": 2.0,
+      "sustained_max_c": 1.0,
+      "warn_diff_c": 3.0,
+      "hard_diff_c": 5.0,
+      "n": 1981,
+      "loaded_s": 3450
+     },
+     "0000:A1:00.0": {
+      "baseline_c": -4.0,
+      "p99_c": -3.0,
+      "max_c": -2.0,
+      "sustained_max_c": -3.0,
+      "warn_diff_c": -1.0,
+      "hard_diff_c": 1.0,
+      "n": 8229,
+      "loaded_s": 10980
+     },
+     "0000:C1:00.0": {
+      "baseline_c": -6.0,
+      "p99_c": -2.0,
+      "max_c": 0.0,
+      "sustained_max_c": 0.0,
+      "warn_diff_c": 0.5,
+      "hard_diff_c": 2.5,
+      "n": 8224,
+      "loaded_s": 10978
+     }
+    },
+    "avg": {
+     "0000:81:00.0+0000:A1:00.0+0000:C1:00.0": {
+      "baseline_c": -3.0,
+      "p99_c": -1.67,
+      "max_c": -0.67,
+      "sustained_max_c": -2.0,
+      "warn_diff_c": 0.0,
+      "hard_diff_c": 2.0,
+      "n": 1967,
+      "loaded_s": 3445
+     },
+     "0000:81:00.0+0000:A1:00.0": {
+      "baseline_c": -3.0,
+      "p99_c": -1.5,
+      "max_c": -0.5,
+      "sustained_max_c": -2.0,
+      "warn_diff_c": 0.0,
+      "hard_diff_c": 2.0,
+      "n": 1971,
+      "loaded_s": 3447
+     },
+     "0000:81:00.0+0000:C1:00.0": {
+      "baseline_c": -1.5,
+      "p99_c": -0.5,
+      "max_c": 0.5,
+      "sustained_max_c": -0.5,
+      "warn_diff_c": 1.5,
+      "hard_diff_c": 3.5,
+      "n": 1975,
+      "loaded_s": 3447
+     },
+     "0000:A1:00.0+0000:C1:00.0": {
+      "baseline_c": -5.5,
+      "p99_c": -3.5,
+      "max_c": -1.0,
+      "sustained_max_c": -2.5,
+      "warn_diff_c": -2.0,
+      "hard_diff_c": 0.0,
+      "n": 8210,
+      "loaded_s": 10968
+     }
+    }
+   },
+   "recommended_target_w": 272.0,
+   "calibration": {
+    "source": "historical",
+    "static_fit": {
+     "n_idle": 1658,
+     "n_used": 1580,
+     "idle_mae": 0.4
+    },
+    "solo_fit": {
+     "burn300_n": 120,
+     "burn300_max": 262.3,
+     "burn300_p50": 250.1,
+     "other_sets_n": 8003,
+     "other_sets_max": 154.5,
+     "other_sets_exceed": 0
+    },
+    "cv_loaded_p1_worst_w": -36.83,
+    "safety_margin_w": 32.5,
+    "live_runs": [],
+    "twin_runs": [
+     {
+      "src": "0000:81:00.0",
+      "src_live_margin_w": 29.5,
+      "safety_margin_w": 32.5,
+      "prior_target_w": 265.0,
+      "target_w": 272.0,
+      "rule": "max(src_margin+3.0, 18.0) clamped to [272.0, 283.0]"
+     }
+    ]
+   }
+  }
+ }
+}
