@@ -149,7 +149,7 @@ class ClosedLoopSimTest(unittest.TestCase):
         A = self.res["A"]
         start = next(l for l in A["logs"] if l["ev"] == "start")
         self.assertEqual(start["target_src"], "auto")
-        self.assertEqual(start["target_w"], 272.0)                    # example profile, sensorless card
+        self.assertEqual(start["target_w"], 280.7)                    # example profile, sensorless card (twin rule)
         self.assertTrue(A["heavy"] and max(A["heavy"]) <= 300.0, f"true power {max(A['heavy']):.1f} W")
         self.assertTrue(all(r["actual_w"] is None for r in A["rows"]), "bypassed card logs actual_w=null")
 
@@ -188,7 +188,7 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         res = json.loads(out.stdout.strip().splitlines()[-1])
         self.assertTrue(res["ok"])
-        self.assertEqual(res["checks"], 86)
+        self.assertGreaterEqual(res["checks"], 115)
 
 
 if __name__ == "__main__":
